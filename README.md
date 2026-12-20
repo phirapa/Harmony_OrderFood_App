@@ -1,4 +1,4 @@
-# 校园美食 · HarmonyOS 点餐 App
+# 67餐厅 · HarmonyOS 点餐 App
 
 一个基于 **HarmonyOS（ArkTS）** 的校园外卖点餐应用，配套 **Spring Boot + Spring AI** 后端。  
 应用包含登录 / 注册、菜品浏览、购物车结算、个人中心，以及接入 **DeepSeek 大模型** 的流式 AI 助手（支持 **RAG 知识库检索**、**Function Calling 工具调用** 和 **MCP Server**）。
