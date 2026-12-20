@@ -30,6 +30,10 @@ export interface SseHandlers {
   onError: (message: string) => void;
   // 流结束（正常结束或发生错误后都会回调一次）
   onComplete: () => void;
+  // 收到本次命中的 RAG 知识库章节（可选）
+  onSources?: (sources: string[]) => void;
+  // 收到模型调用的工具名称与中文名（可选）
+  onTool?: (toolName: string, toolLabel: string) => void;
 }
 
 // 流式请求任务，可用于主动停止生成
@@ -142,7 +146,7 @@ export class HttpClient {
 
   /**
    * POST 流式请求：使用 requestInStream 接收分片，按 SSE 协议解析后回调
-   * 后端事件：message（增量文本）、error（错误提示）、done（结束标记）
+   * 后端事件：sources（知识库来源）、tool（工具调用）、message（增量文本）、error（错误提示）、done（结束标记）
    */
   static streamPost(path: string, body: Object, handlers: SseHandlers): StreamTask {
     const url: string = HttpClient.buildUrl(path);
@@ -188,6 +192,18 @@ export class HttpClient {
         handlers.onMessage(event.data);
       } else if (event.event === 'error') {
         handlers.onError(event.data);
+      } else if (event.event === 'sources') {
+        if (handlers.onSources !== undefined) {
+          const items: string[] = event.data.split('|').filter((item: string) => item.length > 0);
+          handlers.onSources(items);
+        }
+      } else if (event.event === 'tool') {
+        const parts: string[] = event.data.split('|');
+        const toolName: string = parts.length > 0 ? parts[0] : '';
+        const toolLabel: string = parts.length > 1 ? parts[1] : toolName;
+        if (handlers.onTool !== undefined && toolName.length > 0) {
+          handlers.onTool(toolName, toolLabel);
+        }
       }
       // done 事件不单独处理，等待底层 dataEnd 后统一完成
     });

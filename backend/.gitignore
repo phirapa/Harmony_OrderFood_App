@@ -37,3 +37,6 @@ build/
 .env.*
 application-local.yml
 application-local.yaml
+
+### RAG 向量缓存 ###
+data/

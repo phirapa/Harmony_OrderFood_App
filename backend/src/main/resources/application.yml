@@ -16,8 +16,11 @@ spring:
     username: ${DB_USERNAME:root}
     password: ${DB_PASSWORD:}
 
-  # Spring AI：DeepSeek 大模型配置
+  # Spring AI：对话使用 DeepSeek，向量化/RAG 使用千问（阿里云百炼）
   ai:
+    model:
+      chat: deepseek
+      embedding: openai
     deepseek:
       # 从环境变量读取 API Key，不要写死在代码仓库中
       api-key: ${DEEPSEEK_API_KEY:}
@@ -26,6 +29,34 @@ spring:
         options:
           model: ${DEEPSEEK_MODEL:deepseek-chat}
           temperature: 0.7
+    openai:
+      # 千问仅用于 Embedding，对话模型由上面的 DeepSeek 提供
+      api-key: ${DASHSCOPE_API_KEY:}
+      base-url: ${QWEN_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode}
+      embedding:
+        options:
+          model: ${QWEN_EMBEDDING_MODEL:text-embedding-v4}
+          dimensions: ${QWEN_EMBEDDING_DIMENSIONS:1024}
+    mcp:
+      server:
+        name: harmony-food-mcp
+        version: 1.0.0
+        # 使用 Streamable HTTP，端点默认为 /mcp
+        protocol: STREAMABLE
+        type: SYNC
+        capabilities:
+          tool: true
+          resource: false
+          prompt: false
+          completion: false
+
+# RAG 知识库配置
+ai:
+  rag:
+    enabled: ${RAG_ENABLED:true}
+    top-k: ${RAG_TOP_K:4}
+    similarity-threshold: ${RAG_SIMILARITY_THRESHOLD:0.2}
+    store-path: ${RAG_STORE_PATH:./data/rag-vector-store.json}
 
 mybatis-plus:
   mapper-locations: classpath*:/mapper/**/*.xml

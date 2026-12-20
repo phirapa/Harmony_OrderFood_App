@@ -12,6 +12,8 @@ class ChatMessage {
   @Trace content: string;
   @Trace streaming: boolean;
   @Trace isError: boolean;
+  @Trace sources: string[] = [];
+  @Trace tools: string[] = [];
 
   constructor(id: number, role: string, content: string, streaming: boolean, isError: boolean) {
     this.id = id;
@@ -102,6 +104,21 @@ struct AiChatPage {
     this.scrollToBottom();
 
     this.streamTask = AiApi.streamChat(text, {
+      onSources: (sources: string[]) => {
+        for (let i = 0; i < sources.length; i++) {
+          const section: string = sources[i];
+          if (section.length > 0 && assistantMsg.sources.indexOf(section) === -1) {
+            assistantMsg.sources.push(section);
+          }
+        }
+        this.scrollToBottom();
+      },
+      onTool: (toolName: string, toolLabel: string) => {
+        if (toolName.length > 0 && assistantMsg.tools.indexOf(toolLabel) === -1) {
+          assistantMsg.tools.push(toolLabel);
+        }
+        this.scrollToBottom();
+      },
       onMessage: (chunk: string) => {
         assistantMsg.content += chunk;
         this.scrollToBottom();
@@ -158,7 +175,7 @@ struct AiChatPage {
               .fontWeight(FontWeight.Bold)
               .fontColor(C.textDark)
               .lineHeight(22)
-            Text('DeepSeek 驱动 · 流式回复')
+            Text('DeepSeek 驱动 · RAG + MCP')
               .fontSize(10)
               .fontColor(C.textGray)
               .lineHeight(14)
@@ -208,6 +225,55 @@ struct AiChatPage {
                     .fontSize(14)
                     .lineHeight(22)
                     .fontColor(C.textGray)
+                }
+
+                // 工具调用与知识库来源展示
+                if (msg.role === 'assistant' && (msg.tools.length > 0 || msg.sources.length > 0)) {
+                  Column({ space: 6 }) {
+                    if (msg.tools.length > 0) {
+                      Row() {
+                        Text('工具')
+                          .fontSize(10)
+                          .fontColor(C.primary)
+                          .backgroundColor('#FFF0E6')
+                          .borderRadius(6)
+                          .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+                        Text(msg.tools.join(' · '))
+                          .fontSize(11)
+                          .fontColor(C.textGray)
+                          .margin({ left: 6 })
+                          .layoutWeight(1)
+                      }
+                      .width('100%')
+                      .alignItems(VerticalAlign.Center)
+                    }
+
+                    if (msg.sources.length > 0) {
+                      Column({ space: 4 }) {
+                        Text('参考知识库')
+                          .fontSize(10)
+                          .fontColor('#3B82F6')
+                          .alignSelf(ItemAlign.Start)
+                        Flex({ wrap: FlexWrap.Wrap }) {
+                          ForEach(msg.sources, (section: string) => {
+                            Text(section)
+                              .fontSize(10)
+                              .fontColor('#3B82F6')
+                              .backgroundColor('#EAF2FF')
+                              .borderRadius(6)
+                              .padding({ left: 6, right: 6, top: 3, bottom: 3 })
+                              .margin({ right: 6, bottom: 4 })
+                          }, (section: string) => section)
+                        }
+                      }
+                      .width('100%')
+                      .alignItems(HorizontalAlign.Start)
+                    }
+                  }
+                  .width('100%')
+                  .margin({ top: 8 })
+                  .padding({ top: 8 })
+                  .border({ width: { top: 0.5 }, color: C.divider })
                 }
               }
               .padding({ left: 12, right: 12, top: 10, bottom: 10 })
