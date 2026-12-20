@@ -1,0 +1,319 @@
+import { router } from '@kit.ArkUI';
+import { StatusBar } from '../components/StatusBar';
+import { Icons } from '../common/Icons';
+import { C } from '../common/Theme';
+import { StreamTask } from '../common/HttpClient';
+import { AiApi } from '../service/AiApi';
+
+@ObservedV2
+class ChatMessage {
+  id: number;
+  @Trace role: string;
+  @Trace content: string;
+  @Trace streaming: boolean;
+  @Trace isError: boolean;
+
+  constructor(id: number, role: string, content: string, streaming: boolean, isError: boolean) {
+    this.id = id;
+    this.role = role;
+    this.content = content;
+    this.streaming = streaming;
+    this.isError = isError;
+  }
+}
+
+const SUGGESTIONS: string[] = [
+  '今天吃什么？',
+  '有哪些满减优惠？',
+  '推荐一份 20 元以内的午餐'
+];
+
+@Entry
+@ComponentV2
+struct AiChatPage {
+  @Local messages: ChatMessage[] = [
+    new ChatMessage(1, 'assistant', '你好，我是校园美食 AI 助手。不知道吃什么、想了解满减优惠或配送规则，都可以问我。', false, false)
+  ];
+  @Local inputText: string = '';
+  @Local streaming: boolean = false;
+  private nextId: number = 2;
+  private scroller: Scroller = new Scroller();
+  private streamTask: StreamTask | null = null;
+  private activeAssistant: ChatMessage | null = null;
+
+  aboutToAppear(): void {
+    Icons.registerFont(this.getUIContext());
+  }
+
+  aboutToDisappear(): void {
+    if (this.streamTask !== null) {
+      this.streamTask.cancel();
+      this.streamTask = null;
+    }
+  }
+
+  private goBack(): void {
+    router.back();
+  }
+
+  private scrollToBottom(): void {
+    setTimeout(() => {
+      this.scroller.scrollEdge(Edge.Bottom);
+    }, 60);
+  }
+
+  private sendSuggestion(text: string): void {
+    if (this.streaming) {
+      return;
+    }
+    this.inputText = text;
+    this.sendMessage();
+  }
+
+  private stopStreaming(): void {
+    if (this.streamTask !== null) {
+      this.streamTask.cancel();
+      this.streamTask = null;
+    }
+    if (this.activeAssistant !== null) {
+      this.activeAssistant.streaming = false;
+      if (this.activeAssistant.content.length === 0) {
+        this.activeAssistant.content = '已停止生成';
+      }
+      this.activeAssistant = null;
+    }
+    this.streaming = false;
+    this.scrollToBottom();
+  }
+
+  private sendMessage(): void {
+    const text: string = this.inputText.trim();
+    if (text.length === 0 || this.streaming) {
+      return;
+    }
+
+    this.inputText = '';
+    const userMsg: ChatMessage = new ChatMessage(this.nextId++, 'user', text, false, false);
+    const assistantMsg: ChatMessage = new ChatMessage(this.nextId++, 'assistant', '', true, false);
+    this.messages.push(userMsg);
+    this.messages.push(assistantMsg);
+    this.streaming = true;
+    this.activeAssistant = assistantMsg;
+    this.scrollToBottom();
+
+    this.streamTask = AiApi.streamChat(text, {
+      onMessage: (chunk: string) => {
+        assistantMsg.content += chunk;
+        this.scrollToBottom();
+      },
+      onError: (message: string) => {
+        if (assistantMsg.content.length > 0) {
+          assistantMsg.content += '\n\n' + message;
+        } else {
+          assistantMsg.content = message;
+        }
+        assistantMsg.isError = true;
+        this.scrollToBottom();
+      },
+      onComplete: () => {
+        assistantMsg.streaming = false;
+        if (assistantMsg.content.length === 0 && !assistantMsg.isError) {
+          assistantMsg.content = '未收到回复，请稍后重试';
+        }
+        if (this.activeAssistant === assistantMsg) {
+          this.activeAssistant = null;
+        }
+        this.streamTask = null;
+        this.streaming = false;
+        this.scrollToBottom();
+      }
+    });
+  }
+
+  build() {
+    Column() {
+      // 顶部状态栏 + 导航栏
+      Column() {
+        StatusBar({ light: false })
+
+        Row() {
+          Row() {
+            Text(Icons.arrowLeft)
+              .fontFamily('remixicon')
+              .fontSize(20)
+              .fontColor(C.textDark)
+          }
+          .width(36)
+          .height(36)
+          .borderRadius(18)
+          .backgroundColor(C.white)
+          .justifyContent(FlexAlign.Center)
+          .onClick(() => {
+            this.goBack();
+          })
+
+          Column() {
+            Text('AI 美食助手')
+              .fontSize(17)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(C.textDark)
+              .lineHeight(22)
+            Text('DeepSeek 驱动 · 流式回复')
+              .fontSize(10)
+              .fontColor(C.textGray)
+              .lineHeight(14)
+              .margin({ top: 2 })
+          }
+          .layoutWeight(1)
+          .margin({ left: 12 })
+          .alignItems(HorizontalAlign.Start)
+        }
+        .width('100%')
+        .height(44)
+        .padding({ left: 16, right: 16 })
+        .alignItems(VerticalAlign.Center)
+      }
+      .width('100%')
+      .backgroundColor(C.white)
+      .padding({ bottom: 8 })
+
+      // 聊天消息列表
+      Scroll(this.scroller) {
+        Column({ space: 14 }) {
+          ForEach(this.messages, (msg: ChatMessage) => {
+            Row() {
+              if (msg.role === 'assistant') {
+                Row() {
+                  Text(Icons.chatSmile)
+                    .fontFamily('remixicon')
+                    .fontSize(16)
+                    .fontColor(C.primary)
+                }
+                .width(30)
+                .height(30)
+                .borderRadius(15)
+                .backgroundColor('#FFF0E6')
+                .justifyContent(FlexAlign.Center)
+                .margin({ right: 8 })
+              }
+
+              Column() {
+                if (msg.content.length > 0) {
+                  Text(msg.content + (msg.streaming ? ' ▍' : ''))
+                    .fontSize(14)
+                    .lineHeight(22)
+                    .fontColor(msg.role === 'user' ? C.white : (msg.isError ? C.danger : C.textDark))
+                } else if (msg.streaming) {
+                  Text('正在思考...')
+                    .fontSize(14)
+                    .lineHeight(22)
+                    .fontColor(C.textGray)
+                }
+              }
+              .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+              .backgroundColor(msg.role === 'user' ? C.primary : (msg.isError ? '#FFF3F2' : C.white))
+              .borderRadius(16)
+              .constraintSize({ maxWidth: '78%' })
+              .alignItems(HorizontalAlign.Start)
+            }
+            .width('100%')
+            .justifyContent(msg.role === 'user' ? FlexAlign.End : FlexAlign.Start)
+            .alignItems(VerticalAlign.Top)
+          }, (msg: ChatMessage) => msg.id.toString())
+
+          // 推荐问题（仅首屏显示）
+          if (this.messages.length === 1 && !this.streaming) {
+            Column({ space: 8 }) {
+              Text('你可以这样问')
+                .fontSize(11)
+                .fontColor(C.textMuted)
+                .lineHeight(16)
+                .alignSelf(ItemAlign.Start)
+
+              ForEach(SUGGESTIONS, (suggestion: string) => {
+                Row() {
+                  Text(suggestion)
+                    .fontSize(13)
+                    .fontColor(C.textGray4)
+                    .lineHeight(18)
+                  Blank()
+                  Text(Icons.arrowRight)
+                    .fontFamily('remixicon')
+                    .fontSize(15)
+                    .fontColor(C.primary)
+                }
+                .width('100%')
+                .height(42)
+                .padding({ left: 14, right: 12 })
+                .backgroundColor(C.white)
+                .borderRadius(12)
+                .alignItems(VerticalAlign.Center)
+                .onClick(() => {
+                  this.sendSuggestion(suggestion);
+                })
+              }, (suggestion: string) => suggestion)
+            }
+            .width('100%')
+            .margin({ left: 38 })
+            .alignItems(HorizontalAlign.Start)
+          }
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16, top: 16, bottom: 20 })
+        .alignItems(HorizontalAlign.Start)
+      }
+      .layoutWeight(1)
+      .scrollBar(BarState.Off)
+      .edgeEffect(EdgeEffect.Spring)
+
+      // 底部输入区
+      Row() {
+        TextInput({ text: this.inputText, placeholder: '问问 AI 美食助手...' })
+          .fontSize(14)
+          .fontColor(C.textDark)
+          .placeholderColor(C.textMuted)
+          .placeholderFont({ size: 14 })
+          .caretColor(C.primary)
+          .backgroundColor(C.inputBg)
+          .borderRadius(22)
+          .height(44)
+          .padding({ left: 16, right: 16 })
+          .layoutWeight(1)
+          .onChange((value: string) => {
+            this.inputText = value;
+          })
+
+        Row() {
+          Text(this.streaming ? '停止' : '发送')
+            .fontSize(13)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(C.white)
+            .lineHeight(18)
+        }
+        .width(60)
+        .height(44)
+        .borderRadius(22)
+        .margin({ left: 10 })
+        .justifyContent(FlexAlign.Center)
+        .alignItems(VerticalAlign.Center)
+        .backgroundColor(this.streaming ? C.textDark :
+          (this.inputText.trim().length > 0 ? C.primary : C.chevron))
+        .onClick(() => {
+          if (this.streaming) {
+            this.stopStreaming();
+          } else {
+            this.sendMessage();
+          }
+        })
+      }
+      .width('100%')
+      .padding({ left: 16, right: 16, top: 10, bottom: 24 })
+      .backgroundColor(C.white)
+      .alignItems(VerticalAlign.Center)
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(C.bg)
+    .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
+  }
+}

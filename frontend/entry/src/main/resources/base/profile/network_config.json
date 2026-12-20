@@ -1,0 +1,18 @@
+{
+  "network-security-config": {
+    "base-config": {
+      "cleartextTrafficPermitted": false
+    },
+    "domain-config": [
+      {
+        "domains": [
+          {
+            "name": "10.0.2.2",
+            "include-subdomains": false
+          }
+        ],
+        "cleartextTrafficPermitted": true
+      }
+    ]
+  }
+}
