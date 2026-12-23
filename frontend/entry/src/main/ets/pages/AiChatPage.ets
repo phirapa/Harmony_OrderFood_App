@@ -33,6 +33,10 @@ const SUGGESTIONS: string[] = [
   '推荐一份 20 元以内的午餐'
 ];
 
+// 打字机输出节奏：每 25ms 输出 1 个字符，接近 DeepSeek / 豆包的平滑书写效果
+const TYPE_TICK_MS: number = 25;
+const TYPE_CHARS_PER_TICK: number = 1;
+
 @Entry
 @ComponentV2
 struct AiChatPage {
@@ -47,6 +51,11 @@ struct AiChatPage {
   private activeAssistant: ChatMessage | null = null;
   private sessionId: string = '';
   private sessionPromise: Promise<string> | null = null;
+  // 流式文本缓冲与打字机定时器
+  private pendingText: string = '';
+  private pendingError: string = '';
+  private streamEnded: boolean = false;
+  private pumpTimer: number = -1;
 
   aboutToAppear(): void {
     Icons.registerFont(this.getUIContext());
@@ -77,6 +86,70 @@ struct AiChatPage {
       this.streamTask.cancel();
       this.streamTask = null;
     }
+    this.stopPump();
+  }
+
+  // 启动打字机定时器，把缓冲文本逐字输出
+  private startPump(): void {
+    if (this.pumpTimer !== -1) {
+      return;
+    }
+    this.pumpTimer = setInterval(() => {
+      this.pumpTick();
+    }, TYPE_TICK_MS);
+  }
+
+  private stopPump(): void {
+    if (this.pumpTimer !== -1) {
+      clearInterval(this.pumpTimer);
+      this.pumpTimer = -1;
+    }
+  }
+
+  private pumpTick(): void {
+    const msg: ChatMessage | null = this.activeAssistant;
+    if (msg === null) {
+      this.stopPump();
+      return;
+    }
+    if (this.pendingText.length > 0) {
+      const cut: number = Math.min(TYPE_CHARS_PER_TICK, this.pendingText.length);
+      msg.content += this.pendingText.substring(0, cut);
+      this.pendingText = this.pendingText.substring(cut);
+      this.scrollToBottom();
+    }
+    // 流已结束且缓冲全部输出完毕后，统一收尾
+    if (this.pendingText.length === 0 && this.streamEnded) {
+      this.stopPump();
+      this.finalizeActive();
+    }
+  }
+
+  // 完成当前回复：补上错误提示、结束光标状态并复位
+  private finalizeActive(): void {
+    const msg: ChatMessage | null = this.activeAssistant;
+    if (msg === null) {
+      return;
+    }
+    if (this.pendingError.length > 0) {
+      if (msg.content.length > 0) {
+        msg.content += '\n\n' + this.pendingError;
+      } else {
+        msg.content = this.pendingError;
+      }
+      msg.isError = true;
+    }
+    msg.streaming = false;
+    if (msg.content.length === 0 && !msg.isError) {
+      msg.content = '未收到回复，请稍后重试';
+    }
+    this.activeAssistant = null;
+    this.streamTask = null;
+    this.streaming = false;
+    this.pendingText = '';
+    this.pendingError = '';
+    this.streamEnded = false;
+    this.scrollToBottom();
   }
 
   private goBack(): void {
@@ -102,6 +175,7 @@ struct AiChatPage {
       this.streamTask.cancel();
       this.streamTask = null;
     }
+    this.stopPump();
     if (this.activeAssistant !== null) {
       this.activeAssistant.streaming = false;
       if (this.activeAssistant.content.length === 0) {
@@ -109,6 +183,9 @@ struct AiChatPage {
       }
       this.activeAssistant = null;
     }
+    this.pendingText = '';
+    this.pendingError = '';
+    this.streamEnded = false;
     this.streaming = false;
     this.scrollToBottom();
   }
@@ -150,29 +227,19 @@ struct AiChatPage {
         this.scrollToBottom();
       },
       onMessage: (chunk: string) => {
-        assistantMsg.content += chunk;
-        this.scrollToBottom();
+        // 收到增量文本先放入缓冲，由打字机定时器平滑输出
+        this.pendingText += chunk;
+        this.startPump();
       },
       onError: (message: string) => {
-        if (assistantMsg.content.length > 0) {
-          assistantMsg.content += '\n\n' + message;
-        } else {
-          assistantMsg.content = message;
-        }
-        assistantMsg.isError = true;
-        this.scrollToBottom();
+        // 错误提示同样等缓冲文本输出完后再追加到结尾
+        this.pendingError = message;
+        this.startPump();
       },
       onComplete: () => {
-        assistantMsg.streaming = false;
-        if (assistantMsg.content.length === 0 && !assistantMsg.isError) {
-          assistantMsg.content = '未收到回复，请稍后重试';
-        }
-        if (this.activeAssistant === assistantMsg) {
-          this.activeAssistant = null;
-        }
-        this.streamTask = null;
-        this.streaming = false;
-        this.scrollToBottom();
+        // 流结束标记置位，待缓冲文本逐字输出完毕后统一收尾
+        this.streamEnded = true;
+        this.startPump();
       }
     });
   }

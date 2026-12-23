@@ -237,8 +237,9 @@ export class HttpClient {
       }
       try {
         // 刷新解码器中可能残留的半个多字节字符
-        const tail: string = decoder.decodeWithStream(new Uint8Array(0), { stream: false });
-        if (tail.length > 0) {
+        // 注意：decodeWithStream 传入空数组时返回 undefined，需判空后再取 length
+        const tail: string | undefined = decoder.decodeWithStream(new Uint8Array(0), { stream: false });
+        if (tail !== undefined && tail.length > 0) {
           parser.feed(tail);
         }
         parser.flush();
