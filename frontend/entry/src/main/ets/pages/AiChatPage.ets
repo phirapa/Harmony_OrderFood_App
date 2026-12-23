@@ -1,9 +1,12 @@
 import { router } from '@kit.ArkUI';
+import { common } from '@kit.AbilityKit';
 import { StatusBar } from '../components/StatusBar';
 import { Icons } from '../common/Icons';
 import { C } from '../common/Theme';
 import { StreamTask } from '../common/HttpClient';
 import { AiApi } from '../service/AiApi';
+import { ChatSessionStore } from '../model/ChatSessionStore';
+import { sessionStore } from '../model/SessionStore';
 
 @ObservedV2
 class ChatMessage {
@@ -42,9 +45,31 @@ struct AiChatPage {
   private scroller: Scroller = new Scroller();
   private streamTask: StreamTask | null = null;
   private activeAssistant: ChatMessage | null = null;
+  private sessionId: string = '';
+  private sessionPromise: Promise<string> | null = null;
 
   aboutToAppear(): void {
     Icons.registerFont(this.getUIContext());
+    this.ensureSessionId();
+  }
+
+  // 读取本地保存的会话 ID，没有则生成并写入 Preferences
+  private ensureSessionId(): Promise<string> {
+    if (this.sessionId.length > 0) {
+      return Promise.resolve(this.sessionId);
+    }
+    if (this.sessionPromise === null) {
+      this.sessionPromise = this.loadSessionId();
+    }
+    return this.sessionPromise;
+  }
+
+  private async loadSessionId(): Promise<string> {
+    const context: common.UIAbilityContext = getContext(this) as common.UIAbilityContext;
+    const owner: string = sessionStore.user !== null ? sessionStore.user.phone : '';
+    const id: string = await ChatSessionStore.loadOrCreate(context, owner);
+    this.sessionId = id;
+    return id;
   }
 
   aboutToDisappear(): void {
@@ -88,9 +113,14 @@ struct AiChatPage {
     this.scrollToBottom();
   }
 
-  private sendMessage(): void {
+  private async sendMessage(): Promise<void> {
     const text: string = this.inputText.trim();
     if (text.length === 0 || this.streaming) {
+      return;
+    }
+
+    const sessionId: string = await this.ensureSessionId();
+    if (this.streaming) {
       return;
     }
 
@@ -103,7 +133,7 @@ struct AiChatPage {
     this.activeAssistant = assistantMsg;
     this.scrollToBottom();
 
-    this.streamTask = AiApi.streamChat(text, {
+    this.streamTask = AiApi.streamChat(sessionId, text, {
       onSources: (sources: string[]) => {
         for (let i = 0; i < sources.length; i++) {
           const section: string = sources[i];
@@ -175,7 +205,7 @@ struct AiChatPage {
               .fontWeight(FontWeight.Bold)
               .fontColor(C.textDark)
               .lineHeight(22)
-            Text('DeepSeek 驱动 · RAG + MCP')
+            Text('DeepSeek · RAG · MCP · 会话记忆')
               .fontSize(10)
               .fontColor(C.textGray)
               .lineHeight(14)

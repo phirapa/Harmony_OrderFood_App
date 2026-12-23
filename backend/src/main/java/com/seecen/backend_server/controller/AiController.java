@@ -44,7 +44,7 @@ public class AiController {
     private RagService ragService;
 
     /**
-     * 非流式对话接口：请求体 {"message":"你好"}，一次性返回完整回答
+     * 非流式对话接口：请求体 {"message":"你好","sessionId":"可选"}，一次性返回完整回答
      */
     @PostMapping("/chat")
     public Result<String> chat(@RequestBody ChatRequest request) {
@@ -53,7 +53,7 @@ public class AiController {
             return Result.error("请输入问题");
         }
         try {
-            String answer = aiChatService.chat(message);
+            String answer = aiChatService.chat(request.getSessionId(), message);
             return Result.success("回答成功", answer);
         } catch (Exception e) {
             log.error("调用对话模型失败", e);
@@ -102,7 +102,7 @@ public class AiController {
 
         // 同一次对话中同一个工具只提示一次
         Set<String> notifiedTools = ConcurrentHashMap.newKeySet();
-        Disposable subscription = aiChatService.stream(prepared, message, toolName -> {
+        Disposable subscription = aiChatService.stream(prepared, request.getSessionId(), message, toolName -> {
             if (notifiedTools.add(toolName)) {
                 sendEvent(emitter, subscriptionRef, "tool",
                         toolName + "|" + AiChatService.toolLabel(toolName));
